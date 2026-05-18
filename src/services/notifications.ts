@@ -22,6 +22,11 @@ Notifications.setNotificationHandler({
   }),
 });
 
+async function getAppNotificationPreference(): Promise<boolean> {
+  const prefs = await appStorage.getPreferences<{ notificationsEnabled?: boolean }>();
+  return prefs?.notificationsEnabled !== false;
+}
+
 export async function ensureNotificationChannels(): Promise<void> {
   if (Platform.OS !== 'android' || channelsReady) return;
 
@@ -59,23 +64,33 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   return status === 'granted';
 }
 
-export async function areNotificationsEnabled(): Promise<boolean> {
-  const prefs = await appStorage.getPreferences<{ notificationsEnabled?: boolean }>();
-  if (prefs?.notificationsEnabled === false) return false;
+export async function hasOsNotificationPermission(): Promise<boolean> {
   const { status } = await Notifications.getPermissionsAsync();
   return status === 'granted';
+}
+
+export async function areNotificationsEnabled(): Promise<boolean> {
+  const appEnabled = await getAppNotificationPreference();
+  if (!appEnabled) return false;
+  return hasOsNotificationPermission();
+}
+
+export async function cancelAllAppNotifications(): Promise<void> {
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  await Notifications.dismissAllNotificationsAsync();
 }
 
 export async function showBookmarkMilestoneNotification(count: number): Promise<boolean> {
   if (count < BOOKMARK_MILESTONE) return false;
 
-  const enabled = await areNotificationsEnabled();
-  if (!enabled) {
-    const granted = await requestNotificationPermissions();
-    if (!granted) return false;
-  }
+  const appEnabled = await getAppNotificationPreference();
+  if (!appEnabled) return false;
 
   await ensureNotificationChannels();
+
+  if (!(await hasOsNotificationPermission())) {
+    return false;
+  }
 
   await Notifications.scheduleNotificationAsync({
     content: {
@@ -88,14 +103,7 @@ export async function showBookmarkMilestoneNotification(count: number): Promise<
         ? { channelId: CHANNELS.MILESTONES }
         : {}),
     },
-    trigger:
-      Platform.OS === 'android'
-        ? {
-            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-            seconds: 1,
-            channelId: CHANNELS.MILESTONES,
-          }
-        : null,
+    trigger: null,
   });
 
   return true;
@@ -120,6 +128,9 @@ export async function maybeNotifyBookmarkMilestone(
 }
 
 export async function checkStoredBookmarkMilestone(): Promise<void> {
+  const appEnabled = await getAppNotificationPreference();
+  if (!appEnabled) return;
+
   const bookmarks = await appStorage.getBookmarks();
   if (bookmarks.length < BOOKMARK_MILESTONE) return;
 

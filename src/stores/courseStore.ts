@@ -85,13 +85,12 @@ export const useCourseStore = create<CourseState>((set, get) => ({
       : [...bookmarks, courseId];
 
     set({ bookmarks: next });
-    await appStorage.setBookmarks(next);
 
-    if (isBookmarked) {
-      await resetBookmarkMilestoneIfNeeded(next.length);
-    } else {
-      await maybeNotifyBookmarkMilestone(previousCount, next.length);
-    }
+    const notificationTask = isBookmarked
+      ? resetBookmarkMilestoneIfNeeded(next.length)
+      : maybeNotifyBookmarkMilestone(previousCount, next.length);
+
+    await Promise.all([appStorage.setBookmarks(next), notificationTask]);
   },
 
   async enrollCourse(courseId) {

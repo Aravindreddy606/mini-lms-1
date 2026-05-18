@@ -3,8 +3,8 @@ import { authApi, setAvatarUploadTokenGetter } from '../api/auth';
 import { setAuthHandlers } from '../api/client';
 import { secureStorage, appStorage } from '../services/storage';
 import {
-  isUsableRemoteAvatarUrl,
   persistAvatarLocally,
+  removeLocalAvatarFile,
   toDisplayUri,
 } from '../utils/avatar';
 import type { LoginPayload, RegisterPayload, User, UserStats } from '../types';
@@ -27,6 +27,7 @@ interface AuthState {
 }
 
 let initializePromise: Promise<void> | null = null;
+let avatarUploadGeneration = 0;
 
 async function applySavedAvatar(user: User): Promise<User> {
   const savedUri = await appStorage.getAvatarUri();
@@ -151,7 +152,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ isLoading: true, error: null });
       try {
         await authApi.register(payload);
-        await get().login({ email: payload.email, password: payload.password });
+        set({ isLoading: false });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Registration failed';
         set({ error: message, isLoading: false });
@@ -175,7 +176,11 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const { user } = get();
       if (!user) return;
 
+      const generation = ++avatarUploadGeneration;
+      const previousUri = user.avatar?.url;
       const displayUri = await persistAvatarLocally(uri);
+
+      if (generation !== avatarUploadGeneration) return;
 
       set({
         user: {
@@ -185,20 +190,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
       });
       await appStorage.setAvatarUri(displayUri);
 
-      try {
-        const updated = await authApi.uploadAvatar(uri, mimeType);
-        const serverUrl = updated.avatar?.url;
-        const finalUri = isUsableRemoteAvatarUrl(serverUrl)
-          ? serverUrl!
-          : displayUri;
-        await appStorage.setAvatarUri(finalUri);
-        set({
-          user: {
-            ...updated,
-            avatar: { ...updated.avatar, url: toDisplayUri(finalUri) },
-          },
-        });
-      } catch {}
+      void authApi
+        .uploadAvatar(uri, mimeType)
+        .then(() => {
+          if (generation !== avatarUploadGeneration) return;
+          void removeLocalAvatarFile(previousUri);
+        })
+        .catch(() => {});
     },
 
     async loadStats() {

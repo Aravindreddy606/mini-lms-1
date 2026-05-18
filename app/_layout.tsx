@@ -7,7 +7,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { useAuthStore } from '../src/stores/authStore';
 import { useCourseStore } from '../src/stores/courseStore';
-import { usePreferencesStore } from '../src/stores/preferencesStore';
+import {
+  usePreferencesStore,
+  syncNotificationToggleWithOs,
+} from '../src/stores/preferencesStore';
 import {
   requestNotificationPermissions,
   registerBackgroundReminder,
@@ -35,6 +38,7 @@ export default function RootLayout() {
     const init = async () => {
       try {
         await Promise.all([hydrateCourses(), hydratePrefs()]);
+        await syncNotificationToggleWithOs();
       } catch {}
       await initialize();
       void setupNotifications();

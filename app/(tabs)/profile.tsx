@@ -1,12 +1,23 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { View, Text, Pressable, Alert, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  Pressable,
+  Alert,
+  ScrollView,
+  ActivityIndicator,
+  Switch,
+} from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { ProfileAvatar } from '../../src/components/ProfileAvatar';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '../../src/stores/authStore';
-import { usePreferencesStore } from '../../src/stores/preferencesStore';
+import {
+  usePreferencesStore,
+  syncNotificationToggleWithOs,
+} from '../../src/stores/preferencesStore';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { Screen } from '../../src/components/Screen';
 import { useNetwork } from '../../src/hooks/useNetwork';
@@ -19,11 +30,35 @@ export default function ProfileScreen() {
   const updateAvatar = useAuthStore((s) => s.updateAvatar);
   const loadStats = useAuthStore((s) => s.loadStats);
   const avatarUrl = useAuthStore((s) => s.user?.avatar?.url);
-  const { notificationsEnabled, setNotificationsEnabled } = usePreferencesStore();
+  const [avatarUpdating, setAvatarUpdating] = useState(false);
+  const notificationsEnabled = usePreferencesStore((s) => s.notificationsEnabled);
+  const setNotificationsEnabled = usePreferencesStore((s) => s.setNotificationsEnabled);
+  const [togglingNotifications, setTogglingNotifications] = useState(false);
   const { isConnected } = useNetwork();
   const { isLandscape, horizontalPadding } = useOrientation();
 
+  const handleNotificationsToggle = useCallback(
+    async (value: boolean) => {
+      if (togglingNotifications) return;
+      setTogglingNotifications(true);
+      try {
+        const result = await setNotificationsEnabled(value);
+        if (!result.ok && result.reason === 'permission_denied') {
+          Alert.alert(
+            'Notifications disabled',
+            'Allow notifications in system settings to receive learning reminders.',
+          );
+        }
+      } finally {
+        setTogglingNotifications(false);
+      }
+    },
+    [setNotificationsEnabled, togglingNotifications],
+  );
+
   const pickImage = useCallback(async () => {
+    if (avatarUpdating) return;
+
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       Alert.alert('Permission needed', 'Allow photo library access to update avatar.');
@@ -37,14 +72,17 @@ export default function ProfileScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
+      setAvatarUpdating(true);
       try {
         await updateAvatar(asset.uri, asset.mimeType ?? 'image/jpeg');
         Alert.alert('Success', 'Profile picture updated.');
       } catch {
         Alert.alert('Error', 'Could not update profile picture. Please try again.');
+      } finally {
+        setAvatarUpdating(false);
       }
     }
-  }, [updateAvatar]);
+  }, [avatarUpdating, updateAvatar]);
 
   const handleLogout = async () => {
     await logout();
@@ -54,6 +92,7 @@ export default function ProfileScreen() {
   useFocusEffect(
     useCallback(() => {
       loadStats();
+      void syncNotificationToggleWithOs();
     }, [loadStats]),
   );
 
@@ -64,8 +103,20 @@ export default function ProfileScreen() {
       className="items-center bg-primary-600 px-6 pb-8 pt-12"
       style={isLandscape ? { flex: 1, justifyContent: 'center' } : undefined}
     >
-      <Pressable onPress={pickImage} className="relative">
+      <Pressable onPress={pickImage} disabled={avatarUpdating} className="relative">
         <ProfileAvatar uri={avatarUrl} size={isLandscape ? 120 : 96} />
+        {avatarUpdating ? (
+          <View
+            className="absolute inset-0 items-center justify-center rounded-full bg-black/40"
+            style={{
+              width: isLandscape ? 120 : 96,
+              height: isLandscape ? 120 : 96,
+              borderRadius: isLandscape ? 60 : 48,
+            }}
+          >
+            <ActivityIndicator color="#fff" />
+          </View>
+        ) : null}
         <View className="absolute bottom-0 right-0 rounded-full bg-white p-1.5">
           <Ionicons name="camera" size={18} color="#4f46e5" />
         </View>
@@ -93,17 +144,16 @@ export default function ProfileScreen() {
         <Text className="mb-3 text-sm font-semibold uppercase text-slate-400">
           Preferences
         </Text>
-        <Pressable
-          onPress={() => setNotificationsEnabled(!notificationsEnabled)}
-          className="flex-row items-center justify-between py-3"
-        >
+        <View className="flex-row items-center justify-between py-3">
           <Text className="text-slate-800">Push notifications</Text>
-          <Ionicons
-            name={notificationsEnabled ? 'toggle' : 'toggle-outline'}
-            size={28}
-            color={notificationsEnabled ? '#4f46e5' : '#cbd5e1'}
+          <Switch
+            value={notificationsEnabled}
+            onValueChange={handleNotificationsToggle}
+            disabled={togglingNotifications}
+            trackColor={{ false: '#cbd5e1', true: '#a5b4fc' }}
+            thumbColor={notificationsEnabled ? '#4f46e5' : '#f8fafc'}
           />
-        </Pressable>
+        </View>
       </View>
 
       <Pressable

@@ -52,7 +52,12 @@ export default function RegisterScreen() {
     setSubmitting(true);
     try {
       await register(data);
-      router.replace('/(tabs)');
+      Alert.alert('Success', 'Successfully registered', [
+        {
+          text: 'OK',
+          onPress: () => router.replace('/(auth)/login'),
+        },
+      ]);
     } catch (err) {
       Alert.alert(
         'Registration failed',
